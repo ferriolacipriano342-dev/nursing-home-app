@@ -1,0 +1,20 @@
+# Secrets & credentials (NEVER commit)
+service_account.json
+.streamlit/secrets.toml
+*.pem
+*.key
+.env
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
