@@ -12,6 +12,7 @@ import streamlit.components.v1 as components
 
 from ai_converter import convert_to_official_style
 from facility_profiles import (
+    DEFAULT_FACILITY_NAME,
     FACILITY_GROUP_HOME,
     FACILITY_OPTIONS,
     get_facility_profile,
@@ -21,6 +22,7 @@ from media_widgets import render_camera_and_gallery_widget, render_voice_input_w
 from print_template import build_a4_print_html
 from sheets_client import (
     LOG_SHEET_META,
+    PRIMARY_SPREADSHEET_URL,
     SHEET_CARE_LOG,
     SHEET_MEETING_LOG,
     SHEET_PROGRAM_LOG,
@@ -39,11 +41,14 @@ from sheets_client import (
 )
 
 st.set_page_config(
-    page_title="장기요양기관 통합 스마트 기록·평가 시스템",
+    page_title="노인요양기관 스마트평가시스템",
     page_icon="🏥",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
+
+ROLE_STAFF = "👤 담당자 (현장 기록·조회)"
+ROLE_DIRECTOR = "👑 시설장 (전체 관리·최종 결재)"
 
 MEAL_OPTIONS = ["전량", "1/2이상", "1/2미만", "거부"]
 EXCRETION_OPTIONS = ["정상", "변비", "설사", "기저귀교체"]
@@ -104,84 +109,140 @@ def inject_premium_css() -> None:
             padding-bottom: 3.5rem !important;
         }
 
-        /* 프리미엄 상단 헤더 */
+        /* 고급 중앙 정렬 메인 헤더 배너 */
         .saas-header {
-            background: linear-gradient(135deg, #1E3A5F 0%, #164E63 55%, #0F766E 100%);
+            position: relative;
+            background: linear-gradient(135deg, #0F172A 0%, #1E3A5F 55%, #0F766E 100%);
             color: #FFFFFF;
-            padding: 1.35rem 1.7rem;
-            border-radius: 18px;
-            margin-bottom: 0.9rem;
-            box-shadow: 0 10px 26px rgba(30, 58, 95, 0.18);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 12px;
+            padding: 2.05rem 1.8rem 1.85rem 1.8rem;
+            border-radius: 20px;
+            margin-bottom: 1.2rem;
+            box-shadow: 0 14px 32px rgba(15, 23, 42, 0.22);
+            text-align: center;
+            border-top: 2px solid rgba(52, 211, 153, 0.55);
+            border-bottom: 3.5px solid #D4AF37;
+            overflow: hidden;
         }
-        .saas-header h1 {
-            margin: 0;
-            font-size: 1.6rem !important;
-            font-weight: 800 !important;
-            color: #FFFFFF !important;
-            letter-spacing: -0.02em;
-        }
-        .saas-header p {
-            margin: 0.3rem 0 0 0;
-            font-size: 1rem;
-            color: #D1FAE5;
+        .saas-header-time {
+            position: absolute;
+            top: 12px;
+            right: 18px;
+            font-size: 0.78rem;
             font-weight: 500;
+            color: rgba(226, 232, 240, 0.72);
+            letter-spacing: 0.02em;
         }
-        .saas-badge-group {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            align-items: center;
+        .saas-header-title {
+            margin: 0;
+            font-size: 2.05rem !important;
+            font-weight: 900 !important;
+            color: #FFFFFF !important;
+            letter-spacing: 0.02em;
+            line-height: 1.25;
+            text-align: center;
+            text-shadow: 0 2px 10px rgba(15, 23, 42, 0.35);
         }
-        .saas-header-badge {
-            background: rgba(255, 255, 255, 0.16);
-            border: 1px solid rgba(255, 255, 255, 0.30);
-            backdrop-filter: blur(6px);
-            padding: 0.45rem 0.9rem;
-            border-radius: 999px;
-            font-size: 0.92rem;
-            font-weight: 800;
-            color: #FFFFFF;
-            white-space: nowrap;
+        .saas-header-org {
+            margin: 0.55rem 0 0 0;
+            font-size: 1.26rem;
+            font-weight: 700;
+            color: #E2F8F0;
+            letter-spacing: 0.04em;
+            text-align: center;
         }
 
-        /* 기관 스위처 바 */
-        .switcher-shell {
+        /* 전문가급 3개 메인 네비게이션 탭 */
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 10px;
             background: #FFFFFF;
             border: 1.5px solid #CBD5E1;
-            border-radius: 14px;
-            padding: 0.7rem 1rem 0.25rem 1rem;
-            margin-bottom: 1rem;
-            box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+            padding: 8px;
+            border-radius: 16px;
+            margin-bottom: 1.35rem;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
         }
-
-        /* 상단 3개 메인 탭 */
-        .stTabs [data-baseweb="tab-list"] {
-            gap: 8px;
-            background: #E2E8F0;
-            padding: 6px;
-            border-radius: 15px;
-            margin-bottom: 1.3rem;
+        .stTabs [data-baseweb="tab-highlight"] {
+            display: none !important;
+        }
+        .stTabs [data-baseweb="tab-border"] {
+            display: none !important;
         }
         .stTabs [data-baseweb="tab"] {
             flex: 1;
             justify-content: center;
-            min-height: 56px;
-            border-radius: 11px;
-            font-size: 1.06rem !important;
-            font-weight: 800 !important;
-            color: #334155 !important;
-            background: transparent;
-            padding: 10px 12px !important;
+            min-height: 58px;
+            border-radius: 12px;
+            font-size: 1.05rem !important;
+            font-weight: 700 !important;
+            color: #1E293B !important;
+            background: #F8FAFC !important;
+            border: 1px solid #E2E8F0 !important;
+            padding: 12px 14px !important;
+            transition: all 0.18s ease;
+        }
+        .stTabs [data-baseweb="tab"]:hover {
+            background: #EFF6FF !important;
+            color: #1E3A5F !important;
+            border-color: #93C5FD !important;
+        }
+        .stTabs [data-baseweb="tab"] p {
+            font-size: 1.05rem !important;
+            font-weight: 700 !important;
+            color: inherit !important;
         }
         .stTabs [aria-selected="true"] {
-            background: #FFFFFF !important;
-            color: #1E3A5F !important;
-            box-shadow: 0 3px 10px rgba(15, 23, 42, 0.10);
+            background: linear-gradient(135deg, #1E3A5F 0%, #0F766E 100%) !important;
+            color: #FFFFFF !important;
+            border: none !important;
+            border-bottom: 4px solid #34D399 !important;
+            box-shadow: 0 6px 18px rgba(15, 118, 110, 0.30) !important;
+        }
+        .stTabs [aria-selected="true"] p {
+            color: #FFFFFF !important;
+            font-weight: 800 !important;
+        }
+
+        /* 사이드바 스타일 고도화 */
+        section[data-testid="stSidebar"] {
+            background: #FFFFFF;
+            border-right: 1px solid #E2E8F0;
+        }
+        .sb-section-title {
+            font-size: 0.92rem;
+            font-weight: 800;
+            color: #1E3A5F;
+            letter-spacing: 0.02em;
+            margin: 0.65rem 0 0.45rem 0;
+            padding-bottom: 0.3rem;
+            border-bottom: 2px solid #E2E8F0;
+        }
+        .sb-role-badge {
+            padding: 0.55rem 0.8rem;
+            border-radius: 10px;
+            font-size: 0.88rem;
+            font-weight: 700;
+            margin-top: 0.4rem;
+            line-height: 1.45;
+        }
+        .sb-role-badge.director {
+            background: #ECFDF5;
+            border: 1.5px solid #34D399;
+            color: #065F46;
+        }
+        .sb-role-badge.staff {
+            background: #F1F5F9;
+            border: 1.5px solid #CBD5E1;
+            color: #334155;
+        }
+        .lock-banner {
+            background: #F8FAFC;
+            border: 1.5px dashed #94A3B8;
+            border-radius: 14px;
+            padding: 1rem 1.2rem;
+            color: #334155;
+            font-size: 1rem;
+            font-weight: 700;
+            margin-bottom: 0.8rem;
         }
 
         /* KPI 카드 */
@@ -424,11 +485,17 @@ def inject_premium_css() -> None:
             .kpi-grid {
                 grid-template-columns: repeat(2, 1fr);
             }
-            .saas-header h1 {
-                font-size: 1.32rem !important;
+            .saas-header {
+                padding: 1.75rem 1.1rem 1.45rem 1.1rem;
+            }
+            .saas-header-title {
+                font-size: 1.48rem !important;
+            }
+            .saas-header-org {
+                font-size: 1.08rem;
             }
             .stTabs [data-baseweb="tab"] {
-                font-size: 0.94rem !important;
+                font-size: 0.92rem !important;
                 min-height: 48px;
                 padding: 8px 6px !important;
             }
@@ -444,115 +511,166 @@ def inject_premium_css() -> None:
     )
 
 
+def _get_director_pin() -> str:
+    """st.secrets['DIRECTOR_PIN']이 있으면 사용하고, 없으면 기본 PIN '0000'을 반환합니다."""
+    try:
+        pin = st.secrets.get("DIRECTOR_PIN")
+        if pin is not None and str(pin).strip():
+            return str(pin).strip()
+    except Exception:
+        pass
+    return "0000"
+
+
 def _init_facility_state() -> None:
-    """기관 유형 및 기관명 세션 상태를 초기화합니다."""
+    """기관 유형, 기관명, 권한 세션 상태를 초기화합니다."""
     if "facility_type" not in st.session_state:
         st.session_state["facility_type"] = FACILITY_GROUP_HOME
     if "facility_name" not in st.session_state:
-        default_profile = get_facility_profile(st.session_state["facility_type"])
-        st.session_state["facility_name"] = default_profile["default_org_name"]
-    if "facility_name_custom" not in st.session_state:
-        st.session_state["facility_name_custom"] = False
+        st.session_state["facility_name"] = DEFAULT_FACILITY_NAME
+    if "selected_role" not in st.session_state:
+        st.session_state["selected_role"] = ROLE_STAFF
+    if "director_authenticated" not in st.session_state:
+        st.session_state["director_authenticated"] = False
 
 
-def _on_type_change(source_key: str) -> None:
-    new_type = st.session_state[source_key]
-    st.session_state["facility_type"] = new_type
-    st.session_state["hdr_facility_type"] = new_type
-    st.session_state["sb_facility_type"] = new_type
-    if not st.session_state.get("facility_name_custom", False):
-        default_name = get_facility_profile(new_type)["default_org_name"]
-        st.session_state["facility_name"] = default_name
-        st.session_state["hdr_facility_name"] = default_name
-        st.session_state["sb_facility_name"] = default_name
-
-
-def _on_name_change(source_key: str) -> None:
-    new_name = str(st.session_state[source_key]).strip()
-    if new_name:
-        st.session_state["facility_name"] = new_name
-        st.session_state["hdr_facility_name"] = new_name
-        st.session_state["sb_facility_name"] = new_name
-        st.session_state["facility_name_custom"] = True
-
-
-def render_facility_switcher() -> tuple[str, dict[str, Any]]:
-    """사이드바 및 상단 헤더 스위처에서 기관명과 기관 유형을 실시간 동기화합니다."""
+def render_sidebar_control_center(
+    staff_df: pd.DataFrame,
+) -> tuple[str, dict[str, Any], bool, str]:
+    """왼쪽 사이드바 통합 제어센터를 렌더링하고 (기관명, 프로파일, 시설장여부, 접속자코드)를 반환합니다."""
     _init_facility_state()
 
-    cur_type = st.session_state["facility_type"]
-    cur_name = st.session_state["facility_name"]
-    st.session_state.setdefault("hdr_facility_type", cur_type)
-    st.session_state.setdefault("sb_facility_type", cur_type)
-    st.session_state.setdefault("hdr_facility_name", cur_name)
-    st.session_state.setdefault("sb_facility_name", cur_name)
+    active_stf = (
+        staff_df[staff_df["재직상태"].astype(str).str.strip() == "재직"].copy()
+        if not staff_df.empty
+        else pd.DataFrame()
+    )
+    staff_codes = (
+        [c for c in active_stf["종사자코드"].astype(str).str.strip().tolist() if c]
+        if not active_stf.empty
+        else []
+    )
+    staff_role_map = (
+        dict(
+            zip(
+                active_stf["종사자코드"].astype(str).str.strip(),
+                active_stf["직종"].astype(str).str.strip(),
+            )
+        )
+        if not active_stf.empty
+        else {}
+    )
 
-    # 사이드바 설정
+    def fmt_staff(code: str) -> str:
+        role = staff_role_map.get(code, "")
+        return f"{code} ({role})" if role else code
+
     with st.sidebar:
-        st.markdown("### 🏢 기관 환경 설정")
-        st.selectbox(
+        # 1) 기관 기본 설정
+        st.markdown('<div class="sb-section-title">🏢 1. 기관 기본 설정</div>', unsafe_allow_html=True)
+        selected_type = st.selectbox(
             "기관 유형 선택",
             options=FACILITY_OPTIONS,
+            index=FACILITY_OPTIONS.index(st.session_state["facility_type"])
+            if st.session_state["facility_type"] in FACILITY_OPTIONS
+            else 1,
             key="sb_facility_type",
-            on_change=_on_type_change,
-            args=("sb_facility_type",),
         )
-        st.text_input(
+        st.session_state["facility_type"] = selected_type
+
+        org_name_input = st.text_input(
             "기관명 입력",
+            value=st.session_state["facility_name"],
+            placeholder="사랑이 넘치는 요양원",
             key="sb_facility_name",
-            on_change=_on_name_change,
-            args=("sb_facility_name",),
-            placeholder="예) 행복한 노인요양원",
         )
-        profile_sb = get_facility_profile(st.session_state["facility_type"])
-        st.info(
-            f"**적용 중인 모드**\n\n"
-            f"- 기관유형: {profile_sb['short_name']}\n"
-            f"- 급여구분: {profile_sb['benefit_type']}\n"
-            f"- 대상용어: `{profile_sb['status_label']}` / `{profile_sb['start_date_label']}`"
+        clean_org_name = org_name_input.strip() or DEFAULT_FACILITY_NAME
+        st.session_state["facility_name"] = clean_org_name
+
+        # 2) 접속 권한 및 담당자/시설장 전환
+        st.markdown('<div class="sb-section-title">🔐 2. 접속 권한 및 사용자</div>', unsafe_allow_html=True)
+        if staff_codes:
+            current_user = st.selectbox(
+                "접속자 선택 (재직 종사자)",
+                options=staff_codes,
+                format_func=fmt_staff,
+                key="sb_current_user",
+            )
+        else:
+            current_user = ""
+            st.caption("등록된 재직 종사자가 없습니다.")
+
+        chosen_role = st.radio(
+            "접속 권한 선택",
+            options=[ROLE_STAFF, ROLE_DIRECTOR],
+            key="sb_role_selector",
         )
+        st.session_state["selected_role"] = chosen_role
 
-    profile = get_facility_profile(st.session_state["facility_type"])
-    org_name = st.session_state["facility_name"]
-    now_str = get_kst_now().strftime("%Y년 %m월 %d일 %H:%M KST")
+        is_director = False
+        if chosen_role == ROLE_DIRECTOR:
+            if st.session_state.get("director_authenticated", False):
+                is_director = True
+                st.markdown(
+                    '<div class="sb-role-badge director">👑 시설장 권한 활성화됨<br/>전체 기록 조회 · 원클릭 결재 · 마스터 시트 접근 가능</div>',
+                    unsafe_allow_html=True,
+                )
+                if st.button("🔒 시설장 권한 잠금", key="sb_lock_director", use_container_width=True):
+                    st.session_state["director_authenticated"] = False
+                    st.rerun()
+            else:
+                expected_pin = _get_director_pin()
+                pin_input = st.text_input(
+                    "시설장 관리자 PIN 입력",
+                    type="password",
+                    placeholder="기본 PIN: 0000",
+                    key="sb_director_pin_input",
+                )
+                if st.button("🔓 시설장 권한 인증", type="primary", key="sb_verify_pin", use_container_width=True):
+                    if pin_input.strip() == expected_pin:
+                        st.session_state["director_authenticated"] = True
+                        st.rerun()
+                    else:
+                        st.error("PIN 번호가 일치하지 않습니다.")
+                st.caption("💡 기본 PIN: `0000` (Streamlit Secrets의 `DIRECTOR_PIN`으로 변경 가능)")
+        else:
+            st.markdown(
+                '<div class="sb-role-badge staff">👤 담당자 권한 모드<br/>현장 4종 일지 기록 · 본인 기록 조회 및 초안 출력 가능</div>',
+                unsafe_allow_html=True,
+            )
 
-    # 상단 동적 헤더 배너
+        # 3) 구글 마스터 시트 바로가기
+        st.markdown('<div class="sb-section-title">📊 3. 구글 마스터 시트</div>', unsafe_allow_html=True)
+        if is_director:
+            st.link_button(
+                "📊 구글 마스터 시트 열기",
+                url=PRIMARY_SPREADSHEET_URL,
+                type="primary",
+                use_container_width=True,
+            )
+            st.caption("✅ 시설장 권한: 전체 6개 시트 직접 열람·편집 가능")
+        else:
+            st.markdown(
+                '<div class="sb-role-badge staff">🛡️ 담당자 권한 범위 안내<br/>마스터 시트 직접 편집은 <strong>시설장 전용</strong>입니다. 현장 입력은 본 화면의 2번 탭을 이용해 주세요.</div>',
+                unsafe_allow_html=True,
+            )
+
+    return clean_org_name, get_facility_profile(selected_type), is_director, current_user
+
+
+def render_luxury_header(org_name: str) -> None:
+    """중앙 정렬 메인 제목 + 순수 기관명 + 우측 최소 시각 표시 헤더 배너."""
+    now_str = get_kst_now().strftime("%Y.%m.%d %H:%M KST")
     st.markdown(
         f"""
         <div class="saas-header">
-            <div>
-                <h1>{html.escape(profile['label'].split(' ')[0])} {html.escape(org_name)} · 스마트 기록·평가 시스템</h1>
-                <p>장기요양기관 통합 전자문서 · {html.escape(profile['short_name'])}({html.escape(profile['benefit_type'])}) 맞춤 모드</p>
-            </div>
-            <div class="saas-badge-group">
-                <span class="saas-header-badge">🏷️ {html.escape(profile['benefit_type'])}</span>
-                <span class="saas-header-badge">🕒 {now_str}</span>
-            </div>
+            <div class="saas-header-time">{now_str}</div>
+            <h1 class="saas-header-title">노인요양기관 스마트평가시스템</h1>
+            <div class="saas-header-org">{html.escape(org_name)}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-
-    # 상단 원탭 기관 스위처 바 (모바일에서도 바로 전환 가능)
-    sw1, sw2 = st.columns([1.25, 1.0])
-    with sw1:
-        st.selectbox(
-            "🏢 기관 유형 선택 (실시간 카멜레온 전환)",
-            options=FACILITY_OPTIONS,
-            key="hdr_facility_type",
-            on_change=_on_type_change,
-            args=("hdr_facility_type",),
-        )
-    with sw2:
-        st.text_input(
-            "🏷️ 기관명 입력 (A4 결재 서식·직인 자동 반영)",
-            key="hdr_facility_name",
-            on_change=_on_name_change,
-            args=("hdr_facility_name",),
-            placeholder="기관명을 입력하세요",
-        )
-
-    return st.session_state["facility_name"], get_facility_profile(st.session_state["facility_type"])
 
 
 def render_connection_error(err: SheetsConnectionError) -> None:
@@ -782,6 +900,7 @@ def render_tab_smart_input(
     staff_df: pd.DataFrame,
     facility_name: str,
     profile: dict[str, Any],
+    current_user: str = "",
 ) -> None:
     last_saved = st.session_state.pop("last_saved_info", None)
     if last_saved:
@@ -845,13 +964,13 @@ def render_tab_smart_input(
     selected_sheet = log_map[selected_label]
 
     if selected_sheet == SHEET_CARE_LOG:
-        _render_form_care(active_res, resident_codes, staff_codes, format_staff, facility_name, profile)
+        _render_form_care(active_res, resident_codes, staff_codes, format_staff, facility_name, profile, current_user)
     elif selected_sheet == SHEET_PROGRAM_LOG:
-        _render_form_program(resident_codes, staff_codes, format_staff, facility_name, profile)
+        _render_form_program(resident_codes, staff_codes, format_staff, facility_name, profile, current_user)
     elif selected_sheet == SHEET_SAFETY_LOG:
-        _render_form_safety(staff_codes, format_staff, facility_name, profile)
+        _render_form_safety(staff_codes, format_staff, facility_name, profile, current_user)
     elif selected_sheet == SHEET_MEETING_LOG:
-        _render_form_meeting(staff_codes, format_staff, facility_name, profile)
+        _render_form_meeting(staff_codes, format_staff, facility_name, profile, current_user)
 
 
 def _render_form_care(
@@ -861,6 +980,7 @@ def _render_form_care(
     format_staff: Any,
     facility_name: str,
     profile: dict[str, Any],
+    current_user: str = "",
 ) -> None:
     """① 일일 상태 및 급여제공 기록 (기관 유형별 전용 입력 블록 자동 전환)."""
     if st.session_state.pop("reset_care_form", False):
@@ -894,9 +1014,11 @@ def _render_form_care(
             key="care_res",
         )
     with c2:
+        default_stf_idx = staff_codes.index(current_user) if current_user in staff_codes else 0
         staff_code = st.selectbox(
             "👩‍⚕️ 작성자 선택 (재직)",
             staff_codes,
+            index=default_stf_idx,
             format_func=format_staff,
             key="care_stf",
         )
@@ -1103,6 +1225,7 @@ def _render_form_program(
     format_staff: Any,
     facility_name: str,
     profile: dict[str, Any],
+    current_user: str = "",
 ) -> None:
     """② 프로그램 운영일지 입력 폼."""
     if st.session_state.pop("reset_prg_form", False):
@@ -1126,8 +1249,9 @@ def _render_form_program(
         )
     with c2:
         prg_domain = st.selectbox("🏷️ 영역구분", PROGRAM_DOMAIN_OPTIONS, key="prg_domain")
+        default_stf_idx = staff_codes.index(current_user) if current_user in staff_codes else 0
         staff_code = (
-            st.selectbox("👩‍⚕️ 진행자 선택", staff_codes, format_func=format_staff, key="prg_stf")
+            st.selectbox("👩‍⚕️ 진행자 선택", staff_codes, index=default_stf_idx, format_func=format_staff, key="prg_stf")
             if staff_codes
             else st.text_input("👩‍⚕️ 진행자코드", key="prg_stf_txt")
         )
@@ -1217,6 +1341,7 @@ def _render_form_safety(
     format_staff: Any,
     facility_name: str,
     profile: dict[str, Any],
+    current_user: str = "",
 ) -> None:
     """③ 환경안전·소독 일지 입력 폼."""
     if st.session_state.pop("reset_safe_form", False):
@@ -1235,8 +1360,9 @@ def _render_form_safety(
         safe_date = st.date_input("📅 점검일자", value=get_kst_now().date(), key="safe_date")
         safe_type = st.selectbox("🛡️ 점검유형", SAFETY_TYPE_OPTIONS, key="safe_type")
     with c2:
+        default_stf_idx = staff_codes.index(current_user) if current_user in staff_codes else 0
         staff_code = (
-            st.selectbox("👷 점검자 선택", staff_codes, format_func=format_staff, key="safe_stf")
+            st.selectbox("👷 점검자 선택", staff_codes, index=default_stf_idx, format_func=format_staff, key="safe_stf")
             if staff_codes
             else st.text_input("👷 점검자코드", key="safe_stf_txt")
         )
@@ -1327,6 +1453,7 @@ def _render_form_meeting(
     format_staff: Any,
     facility_name: str,
     profile: dict[str, Any],
+    current_user: str = "",
 ) -> None:
     """④ 회의 및 교육 일지 입력 폼."""
     if st.session_state.pop("reset_edu_form", False):
@@ -1446,10 +1573,21 @@ def render_tab_print_and_approve(
     all_logs: dict[str, pd.DataFrame],
     facility_name: str,
     profile: dict[str, Any],
+    is_director: bool = False,
+    current_user: str = "",
 ) -> None:
     approved_notice = st.session_state.pop("approved_notice", None)
     if approved_notice:
         st.success(approved_notice)
+
+    if is_director:
+        st.caption("👑 **시설장 전체 관리 모드**: 모든 종사자의 기록 조회, 원클릭 최종 결재(승인), 공단 정기평가용 정식 A4 결재 서식 출력이 가능합니다.")
+    else:
+        user_disp = current_user or "선택된 담당자"
+        st.info(
+            f"👤 **담당자 권한 모드 ({user_disp})**: 본인이 작성한 기록 조회 및 초안 인쇄가 가능합니다. "
+            "전체 기록 관리 및 최종 결재(`승인`)는 왼쪽 사이드바에서 **👑 시설장** 인증 후 이용할 수 있습니다."
+        )
 
     top1, top2 = st.columns([4, 1])
     with top1:
@@ -1539,6 +1677,24 @@ def render_tab_print_and_approve(
     if selected_status != "전체" and "결재상태" in filtered.columns:
         filtered = filtered[filtered["결재상태"].astype(str).str.strip() == selected_status]
 
+    # 담당자 권한일 경우 본인 작성/참여 기록으로 자동 범위 제한
+    if not is_director and current_user:
+        author_col_map = {
+            SHEET_CARE_LOG: "작성자코드",
+            SHEET_PROGRAM_LOG: "진행자코드",
+            SHEET_SAFETY_LOG: "점검자코드",
+            SHEET_MEETING_LOG: "참석자_코드목록",
+        }
+        author_col = author_col_map.get(sheet_name)
+        if author_col and author_col in filtered.columns:
+            if author_col == "참석자_코드목록":
+                filtered = filtered[
+                    filtered[author_col].astype(str).str.contains(current_user, regex=False, na=False)
+                    | filtered.get("강사_주관자", pd.Series("", index=filtered.index)).astype(str).str.contains(current_user, regex=False, na=False)
+                ]
+            else:
+                filtered = filtered[filtered[author_col].astype(str).str.strip() == current_user]
+
     date_col = meta["date_col"]
     if date_col in filtered.columns:
         filtered = filtered.sort_values(by=date_col, ascending=False).reset_index(drop=True)
@@ -1557,7 +1713,7 @@ def render_tab_print_and_approve(
 
     st.dataframe(display_df, use_container_width=True, hide_index=True, height=340)
 
-    # 시설장 원클릭 결재 영역
+    # 시설장 원클릭 결재 영역 (권한별 제어)
     pending_df = (
         filtered[filtered["결재상태"].astype(str).str.strip() == "대기"]
         if "결재상태" in filtered.columns
@@ -1565,7 +1721,22 @@ def render_tab_print_and_approve(
     )
     st.markdown('<div class="section-heading">✍️ 시설장 원클릭 전자결재 (대기 → 승인)</div>', unsafe_allow_html=True)
 
-    if pending_df.empty:
+    if not is_director:
+        st.markdown(
+            """
+            <div class="lock-banner">
+                🔒 시설장 전용 결재 권한입니다. 왼쪽 사이드바의 [접속 권한 선택]에서 <strong>👑 시설장</strong> 모드로 인증하면 원클릭 최종 결재(대기 → 승인)가 활성화됩니다.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.button(
+            "🔒 시설장 전용 결재 권한 (잠금됨)",
+            disabled=True,
+            use_container_width=True,
+            key=f"btn_locked_approve_{sheet_name}",
+        )
+    elif pending_df.empty:
         st.info("✅ 현재 조회된 기록 중 미결재(`대기`) 건이 없습니다.")
     else:
         pending_ids = [str(rid).strip() for rid in pending_df["기록ID"].tolist() if str(rid).strip()]
@@ -1636,9 +1807,14 @@ def render_tab_print_and_approve(
     )
 
     pr1, pr2 = st.columns([2, 1])
+    print_btn_label = (
+        "🖨️ 공단 정기평가용 정식 A4 결재 서식 인쇄 / PDF 저장"
+        if is_director
+        else "🖨️ 본인 작성 기록 초안 A4 인쇄 / PDF 저장"
+    )
     with pr1:
         trigger_print = st.button(
-            "🖨️ 공단 정기평가용 A4 결재 서식 인쇄 / PDF 저장",
+            print_btn_label,
             type="primary",
             use_container_width=True,
             key=f"btn_print_{sheet_name}",
@@ -1694,16 +1870,6 @@ def render_tab_print_and_approve(
 def main() -> None:
     inject_premium_css()
 
-    facility_name, profile = render_facility_switcher()
-
-    tab1, tab2, tab3 = st.tabs(
-        [
-            "📊 통합 현황 & 법정 기한 경보",
-            "📝 현장 스마트 기록 (4대 평가일지)",
-            "🖨️ 공단평가 A4 서식 출력 & 시설장 결재",
-        ]
-    )
-
     try:
         with st.spinner("구글 시트 6개 탭 데이터를 불러오는 중입니다..."):
             residents_df = load_residents()
@@ -1715,17 +1881,29 @@ def main() -> None:
                 SHEET_MEETING_LOG: load_log_sheet(SHEET_MEETING_LOG),
             }
     except SheetsConnectionError as exc:
+        render_luxury_header(st.session_state.get("facility_name", DEFAULT_FACILITY_NAME))
         render_connection_error(exc)
         return
+
+    facility_name, profile, is_director, current_user = render_sidebar_control_center(staff_df)
+    render_luxury_header(facility_name)
+
+    tab1, tab2, tab3 = st.tabs(
+        [
+            "📊 통합 현황 & 법정 기한 경보",
+            "📝 현장 스마트 기록 (4대 평가일지)",
+            "🖨️ 공단평가 A4 서식 출력 & 시설장 결재",
+        ]
+    )
 
     with tab1:
         render_tab_dashboard(residents_df, staff_df, all_logs, profile)
 
     with tab2:
-        render_tab_smart_input(residents_df, staff_df, facility_name, profile)
+        render_tab_smart_input(residents_df, staff_df, facility_name, profile, current_user)
 
     with tab3:
-        render_tab_print_and_approve(all_logs, facility_name, profile)
+        render_tab_print_and_approve(all_logs, facility_name, profile, is_director, current_user)
 
 
 if __name__ == "__main__":

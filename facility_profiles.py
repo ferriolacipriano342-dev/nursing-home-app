@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 FACILITY_NURSING_HOME = "🏥 노인요양시설 (요양원)"
-FACILITY_GROUP_HOME = "🏡 노인요양공동생활가정 (그룹홈)"
+FACILITY_GROUP_HOME = "🏡 노인요양공동생활가정"
 FACILITY_DAY_CARE = "🚐 주·야간보호 / 단기보호센터"
 FACILITY_HOME_VISIT = "🏠 방문요양 · 방문목욕 · 방문간호"
+
+DEFAULT_FACILITY_NAME = "사랑이 넘치는 요양원"
 
 FACILITY_OPTIONS: list[str] = [
     FACILITY_NURSING_HOME,
