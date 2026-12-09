@@ -39,17 +39,36 @@ def _image_to_data_uri(path: Path) -> str | None:
         return None
 
 
-def _build_table_for_log(sheet_name: str, df: pd.DataFrame) -> str:
-    """4종 일지 유형별 최적화된 A4 본문 표 HTML을 생성합니다."""
+def _build_table_for_log(
+    sheet_name: str,
+    df: pd.DataFrame,
+    facility_profile: dict[str, object] | None = None,
+) -> str:
+    """4종 일지 및 기관 유형별 최적화된 A4 본문 표 HTML을 생성합니다."""
+    mode = str(facility_profile.get("mode", "residential")) if facility_profile else "residential"
+
     if sheet_name == SHEET_CARE_LOG:
-        thead = """
+        if mode == "day_care":
+            col_meal_hdr = "중식·간식"
+            col_excr_hdr = "배설·지원"
+            col_note_hdr = "송영 확인 · 인지/신체활동 및 상태변화 기록"
+        elif mode == "home_visit":
+            col_meal_hdr = "식사관찰"
+            col_excr_hdr = "배설관찰"
+            col_note_hdr = "급여종류 · 제공시간 · 주요 지원영역 및 특이사항"
+        else:
+            col_meal_hdr = "식사"
+            col_excr_hdr = "배설"
+            col_note_hdr = "24시간 생활케어 · 특이사항 및 급여제공 내용"
+
+        thead = f"""
         <tr>
             <th style="width:5%;">No</th>
             <th style="width:13%;">작성일시</th>
             <th style="width:12%;">수급자<br>(작성자)</th>
-            <th style="width:8%;">식사</th>
-            <th style="width:9%;">배설</th>
-            <th style="width:33%;">특이사항 및 급여제공 내용</th>
+            <th style="width:8%;">{col_meal_hdr}</th>
+            <th style="width:9%;">{col_excr_hdr}</th>
+            <th style="width:33%;">{col_note_hdr}</th>
             <th style="width:13%;">평가영역</th>
             <th style="width:7%;">결재</th>
         </tr>
@@ -262,11 +281,31 @@ def build_a4_print_html(
     filter_subject: str = "전체",
     filter_status: str = "전체",
     auto_print: bool = True,
+    facility_name: str = "노인요양공동생활가정",
+    facility_profile: dict[str, object] | None = None,
 ) -> str:
-    """4종 일지 공단 정기평가 제출용 A4 결재 서식 HTML을 생성합니다."""
+    """4종 일지 + 4대 기관 유형 맞춤형 공단 정기평가 제출용 A4 결재 서식 HTML을 생성합니다."""
     meta = LOG_SHEET_META.get(sheet_name, {})
-    doc_title = meta.get("doc_title", "장기요양기관 급여제공 기록지")
-    doc_subtitle = meta.get("doc_subtitle", "노인요양공동생활가정 장기요양기관 정기평가 기록서식")
+    if facility_profile:
+        doc_titles = facility_profile.get("doc_titles", {})
+        doc_subtitles = facility_profile.get("doc_subtitles", {})
+        doc_title = (
+            doc_titles.get(sheet_name)
+            if isinstance(doc_titles, dict) and sheet_name in doc_titles
+            else meta.get("doc_title", "장기요양기관 급여제공 기록지")
+        )
+        doc_subtitle = (
+            doc_subtitles.get(sheet_name)
+            if isinstance(doc_subtitles, dict) and sheet_name in doc_subtitles
+            else meta.get("doc_subtitle", "장기요양기관 정기평가 기록서식")
+        )
+        org_type_text = f"{facility_profile.get('short_name', '장기요양기관')} ({facility_profile.get('benefit_type', '장기요양급여')})"
+    else:
+        doc_title = meta.get("doc_title", "장기요양기관 급여제공 기록지")
+        doc_subtitle = meta.get("doc_subtitle", "장기요양기관 정기평가 기록서식")
+        org_type_text = "장기요양기관"
+
+    clean_org_name = (facility_name or "").strip() or "장기요양기관"
     printed_at = get_kst_now().strftime("%Y-%m-%d %H:%M")
 
     if start_date and end_date:
@@ -281,7 +320,7 @@ def build_a4_print_html(
         approved_cnt = int(statuses.isin(["승인", "완료"]).sum())
         pending_cnt = int((statuses == "대기").sum())
 
-    table_html = _build_table_for_log(sheet_name, df)
+    table_html = _build_table_for_log(sheet_name, df, facility_profile=facility_profile)
     photo_section_html = _build_photo_grid_html(sheet_name, df)
 
     auto_print_js = (
@@ -663,6 +702,12 @@ def build_a4_print_html(
 
         <table class="meta-table">
             <tr>
+                <th>기관명</th>
+                <td><strong>{_esc(clean_org_name)}</strong></td>
+                <th>기관 유형</th>
+                <td colspan="3">{_esc(org_type_text)}</td>
+            </tr>
+            <tr>
                 <th>조회 기간</th>
                 <td>{_esc(period_text)}</td>
                 <th>조회 대상</th>
@@ -690,7 +735,7 @@ def build_a4_print_html(
                 ※ 출력일시: {_esc(printed_at)}
             </div>
             <div class="seal-box">
-                <div class="seal-text">노인요양공동생활가정 시설장</div>
+                <div class="seal-text">{_esc(clean_org_name)} 시설장</div>
                 <div class="seal-stamp">기관<br/>직인</div>
             </div>
         </div>

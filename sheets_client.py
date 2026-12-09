@@ -453,8 +453,16 @@ def find_photos_for_record(record_id: str, photo_field_value: str = "") -> list[
     return found
 
 
-def append_log_record(sheet_name: str, record: dict[str, Any]) -> dict[str, Any]:
-    """시트 1행(실제 헤더)과 100% 일치하도록 매핑해 첫 번째 빈 기록 행에 안전하게 저장합니다."""
+def append_log_record(
+    sheet_name: str,
+    record: dict[str, Any],
+    extra_fields: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """시트 1행(실제 헤더)과 100% 일치하도록 매핑해 첫 번째 빈 기록 행에 안전하게 저장합니다.
+
+    기관 유형별 특화 항목(extra_fields)은 시트에 해당 컬럼이 있으면 그 컬럼에 저장하고,
+    컬럼이 아직 없으면 기존 특이사항/내용 컬럼에 손실 없이 함께 기록합니다.
+    """
     sh = open_spreadsheet()
     try:
         ws = sh.worksheet(sheet_name)
@@ -472,10 +480,33 @@ def append_log_record(sheet_name: str, record: dict[str, Any]) -> dict[str, Any]
         ws.append_row(fallback_headers, value_input_option="USER_ENTERED")
         existing_headers = fallback_headers
 
+    merged_record = dict(record)
+    unmapped_notes: list[str] = []
+    if extra_fields:
+        for k, v in extra_fields.items():
+            val_str = str(v).strip() if v is not None else ""
+            if not val_str:
+                continue
+            if k in existing_headers:
+                merged_record[k] = val_str
+            else:
+                unmapped_notes.append(f"{k}: {val_str}")
+
+    if unmapped_notes:
+        summary_prefix = "[" + " | ".join(unmapped_notes) + "]"
+        for note_col in ("특이사항_공식문체", "특이사항_음성원문", "진행내용_및_반응", "점검항목_결과", "주요내용_결정사항"):
+            if note_col in existing_headers:
+                cur_val = str(merged_record.get(note_col, "")).strip()
+                if summary_prefix not in cur_val:
+                    merged_record[note_col] = f"{summary_prefix} {cur_val}".strip() if cur_val else summary_prefix
+                # 일일케어는 공식문체와 원문 둘 다 비어있지 않게 유지
+                if note_col == "특이사항_공식문체":
+                    break
+
     # 실제 시트 헤더와 100% 일치하는 값만 순서대로 매핑 (없는 컬럼 방어)
     row_values: list[Any] = []
     for col in existing_headers:
-        val = record.get(col, "")
+        val = merged_record.get(col, "")
         if val is None:
             val = ""
         row_values.append(val)
@@ -498,7 +529,7 @@ def append_log_record(sheet_name: str, record: dict[str, Any]) -> dict[str, Any]
         ws.append_row(row_values, value_input_option="USER_ENTERED")
 
     load_log_sheet.clear()
-    return record
+    return merged_record
 
 
 def approve_log_records(

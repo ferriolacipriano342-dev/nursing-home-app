@@ -27,8 +27,9 @@ def _call_gemini_api(
     raw_text: str,
     log_type: str,
     context: dict[str, Any] | None = None,
+    facility_profile: dict[str, Any] | None = None,
 ) -> str:
-    """Gemini REST API를 호출해 구어체 원문을 공단 평가용 공식 문체로 변환합니다."""
+    """Gemini REST API를 호출해 구어체 원문을 기관 유형별 공단 평가용 공식 문체로 변환합니다."""
     ctx_lines = []
     if context:
         for k, v in context.items():
@@ -36,14 +37,18 @@ def _call_gemini_api(
                 ctx_lines.append(f"- {k}: {v}")
     ctx_block = "\n".join(ctx_lines) if ctx_lines else "없음"
 
+    org_type = facility_profile.get("short_name", "장기요양기관") if facility_profile else "장기요양기관"
+    benefit_type = facility_profile.get("benefit_type", "장기요양급여") if facility_profile else "장기요양급여"
+
     prompt = (
-        "당신은 대한민국 노인요양공동생활가정(장기요양기관) 정기평가 전문 사회복지사·간호사입니다.\n"
-        f"아래 현장 직원의 구어체 메모를 '{log_type}' 공단 정기평가 만점 기준의 객관적이고 전문적인 "
+        f"당신은 대한민국 {org_type}({benefit_type}) 국민건강보험공단 정기평가 전문 사회복지사·간호사입니다.\n"
+        f"아래 현장 직원의 구어체 메모를 '{org_type} - {log_type}' 공단 정기평가 만점 기준의 객관적이고 전문적인 "
         "공식 기록 문체(~함, ~관찰됨, ~지원함, ~조치함 등 개조식/보고체)로 다듬어 주세요.\n"
         "규칙:\n"
         "1. 원문에 없는 사실(수치, 약물, 진단 등)은 절대 지어내지 마세요.\n"
-        "2. 간결하고 명확하게 2~4문장 이내로 작성하세요.\n"
-        "3. 마크다운 기호나 불필요한 설명 없이 변환된 공식 기록 문장만 출력하세요.\n\n"
+        "2. 해당 기관 유형(시설급여: 24시간 생활케어·낙상예방 / 주야간보호: 송영안전·인지신체활동 / 방문급여: 방문시간·자립지원·생활도움)의 평가 기준에 자연스럽게 부합하도록 표현하세요.\n"
+        "3. 간결하고 명확하게 2~4문장 이내로 작성하세요.\n"
+        "4. 마크다운 기호나 불필요한 설명 없이 변환된 공식 기록 문장만 출력하세요.\n\n"
         f"[참고 정보]\n{ctx_block}\n\n"
         f"[현장 원문]\n{raw_text.strip()}"
     )
@@ -76,8 +81,9 @@ def _fallback_formal_convert(
     raw_text: str,
     log_type: str,
     context: dict[str, Any] | None = None,
+    facility_profile: dict[str, Any] | None = None,
 ) -> str:
-    """API 키가 없을 때도 즉시 동작하는 요양 실무 표준 문체 보정 엔진."""
+    """API 키가 없을 때도 즉시 동작하는 기관 유형별 요양 실무 표준 문체 보정 엔진."""
     text = re.sub(r"\s+", " ", raw_text.strip())
     if not text:
         return ""
@@ -104,6 +110,9 @@ def _fallback_formal_convert(
         (r"산책\s*하심|산책함", "안전하게 실내외 보행 및 산책 활동을 지원함"),
         (r"잘\s*주무심|푹\s*주무심", "안정적인 수면 상태를 유지함"),
         (r"못\s*주무심|잠을?\s*설치심", "야간 수면 불안정이 관찰되어 정서적 안정을 지원함"),
+        (r"차\s*잘\s*타고\s*오심|안전하게\s*등원함", "송영 차량 승·하차 안전을 확인하며 안전하게 등원 지원함"),
+        (r"집\s*청소\s*도와드림|방\s*청소함", "주거 환경 청결 유지를 위한 일상생활 지원을 실시함"),
+        (r"목욕\s*시켜드림|목욕\s*함", "신체 청결 유지 및 피부 상태 확인을 병행하여 목욕 급여를 제공함"),
         (r"즐겁게\s*참여하심|재밌게\s*하심|잘\s*참여하심", "긍정적인 반응을 보이며 프로그램에 적극 참여함"),
         (r"청소\s*깨끗이\s*함|청소함", "시설 내 청결 및 위생 환경 정비를 실시함"),
         (r"소독함|방역함", "감염 예방을 위한 방역 및 소독 조치를 완료함"),
@@ -116,7 +125,6 @@ def _fallback_formal_convert(
     for pattern, repl in replacements:
         converted = re.sub(pattern, repl, converted)
 
-    # 문장 단위 종결어미 표준화 (~요 / ~습니다 / ~하심 -> ~함.)
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", converted) if s.strip()]
     formal_sentences: list[str] = []
     for sent in sentences:
@@ -133,9 +141,13 @@ def _fallback_formal_convert(
 
     result = " ".join(formal_sentences)
 
-    # 일지 유형별 보조 문구 보강 (일일케어 식사/배설/인계 맥락이 있고 문장이 너무 짧을 때)
-    if context and log_type == "일일상태 및 케어":
+    if context and ("일일" in log_type or "급여제공" in log_type):
         extras: list[str] = []
+        mode = facility_profile.get("mode") if facility_profile else "residential"
+        if mode == "day_care" and context.get("송영_안전확인"):
+            extras.append("송영 차량 승·하차 및 안전벨트 착용 상태를 확인함.")
+        elif mode == "home_visit" and context.get("방문_급여종류"):
+            extras.append(f"{context['방문_급여종류']} 급여제공 계획에 따라 맞춤형 재가 서비스를 지원함.")
         if context.get("간호인계_필요"):
             extras.append("상태 확인을 위해 간호 파트에 인계 요청함.")
         if context.get("보호자안내_필요"):
@@ -151,22 +163,20 @@ def convert_to_official_style(
     raw_text: str,
     log_type: str = "일일상태 및 케어",
     context: dict[str, Any] | None = None,
+    facility_profile: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
-    """구어체 원문을 공단 평가용 공식 문체로 변환합니다.
-
-    Returns:
-        (변환된 공식 문체 문자열, 사용된 엔진명)
-    """
+    """구어체 원문을 기관 유형별 공단 평가용 공식 문체로 변환합니다."""
     if not raw_text or not raw_text.strip():
         return "", "입력 내용 없음"
 
     api_key = _get_gemini_api_key()
     if api_key:
         try:
-            converted = _call_gemini_api(api_key, raw_text, log_type, context)
+            converted = _call_gemini_api(api_key, raw_text, log_type, context, facility_profile)
             return converted, "Gemini AI"
         except Exception:
             pass
 
-    converted = _fallback_formal_convert(raw_text, log_type, context)
-    return converted, "요양 실무 표준 문체 엔진"
+    converted = _fallback_formal_convert(raw_text, log_type, context, facility_profile)
+    benefit_tag = facility_profile.get("benefit_type", "표준") if facility_profile else "표준"
+    return converted, f"요양 실무 표준 문체 엔진 ({benefit_tag})"
