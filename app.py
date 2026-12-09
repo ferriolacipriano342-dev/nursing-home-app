@@ -11,6 +11,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from ai_converter import convert_to_official_style
+from media_widgets import render_camera_and_gallery_widget, render_voice_input_widget
 from print_template import build_a4_print_html
 from sheets_client import (
     LOG_SHEET_META,
@@ -471,42 +472,16 @@ def _collect_expiry_alerts(
 
 
 def _save_attached_photos(
-    camera_file: Any,
-    gallery_files: list[Any] | None,
+    photos: list[Any] | None,
     record_id: str,
 ) -> list[str]:
-    """카메라 촬영 + 갤러리 선택 사진을 uploaded_photos/에 저장하고 경로 목록을 반환합니다."""
-    files_to_save: list[Any] = []
-    if camera_file is not None:
-        files_to_save.append(camera_file)
-    if gallery_files:
-        files_to_save.extend(gallery_files)
-
+    """첨부/촬영된 사진 목록을 uploaded_photos/에 압축 저장하고 상대 경로 목록을 반환합니다."""
+    if not photos:
+        return []
     saved_paths: list[str] = []
-    for idx, f_obj in enumerate(files_to_save, start=1):
+    for idx, f_obj in enumerate(photos, start=1):
         saved_paths.append(save_uploaded_photo(f_obj, record_id, index=idx))
     return saved_paths
-
-
-def _render_photo_capture_block(prefix: str) -> tuple[Any, list[Any]]:
-    """모든 일지 입력 화면 공통 스마트폰 카메라 촬영 + 갤러리 업로드 UI."""
-    st.markdown('<div class="section-heading">📸 현장 증빙 사진 첨부 (선택)</div>', unsafe_allow_html=True)
-    p_col1, p_col2 = st.columns(2)
-    with p_col1:
-        cam_file = st.camera_input(
-            "📸 현장 카메라 바로 촬영",
-            key=f"{prefix}_camera_photo",
-        )
-    with p_col2:
-        gal_files = st.file_uploader(
-            "🖼️ 갤러리 사진 선택 (복수 선택 가능)",
-            type=["jpg", "jpeg", "png", "webp"],
-            accept_multiple_files=True,
-            key=f"{prefix}_gallery_photos",
-        )
-        if gal_files:
-            st.caption(f"✅ 갤러리 사진 {len(gal_files)}장 선택됨 (저장 시 압축 보관)")
-    return cam_file, gal_files or []
 
 
 # ==============================================================================
@@ -742,17 +717,6 @@ def render_tab_smart_input(
         _render_form_meeting(staff_codes, format_staff)
 
 
-def _render_voice_badge() -> None:
-    st.markdown(
-        """
-        <div class="voice-guide-badge">
-            📱 스마트폰 키보드의 마이크(🎙️ 음성입력) 버튼을 눌러 편하게 말씀하세요. 아래 AI 버튼이 공단 평가 공식 문체로 다듬어 드립니다.
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 def _render_form_care(
     active_res: pd.DataFrame,
     resident_codes: list[str],
@@ -765,6 +729,7 @@ def _render_form_care(
         st.session_state["care_official_note"] = ""
         st.session_state["care_need_nursing"] = False
         st.session_state["care_need_guardian"] = False
+        st.session_state["care_vf_open"] = False
         st.session_state.pop("care_ai_engine", None)
 
     pending_ai = st.session_state.pop("pending_care_official", None)
@@ -813,13 +778,13 @@ def _render_form_care(
     with chk2:
         need_guardian = st.checkbox("📞 보호자안내 필요", key="care_need_guardian")
 
-    st.markdown('<div class="section-heading">3. 특이사항 입력 & AI 공식 문체 변환</div>', unsafe_allow_html=True)
-    _render_voice_badge()
+    st.markdown('<div class="section-heading">3. 특이사항 실시간 음성 입력 & AI 공식 문체 변환</div>', unsafe_allow_html=True)
+    render_voice_input_widget("현장 원문 입력", "care_voice")
 
     raw_note = st.text_area(
-        "🎙️ 현장 원문 입력 (음성 받아쓰기 또는 자유 입력)",
+        "🎙️ 현장 원문 입력 (음성 자동 반영 또는 직접 입력)",
         height=120,
-        placeholder="예) 점심 밥 잘 드셨고 산책할 때 조금 천천히 걸으심. 기침 두 번 하셨는데 열은 없음.",
+        placeholder="위 [🎙️ 음성 입력 시작] 버튼을 눌러 말씀하시거나 직접 입력해 주세요.",
         key="care_raw_note",
     )
 
@@ -853,7 +818,7 @@ def _render_form_care(
         key="care_official_note",
     )
 
-    cam_file, gal_files = _render_photo_capture_block("care")
+    attached_photos = render_camera_and_gallery_widget("care")
 
     eval_code = "E4_급여제공, E3_수급자권리" if need_guardian else "E4_급여제공"
     st.caption(f"ℹ️ 자동 저장 정보: 평가영역코드 `{eval_code}` · 결재상태 `대기` · 한국시간(KST)")
@@ -864,7 +829,7 @@ def _render_form_care(
                 now = get_kst_now()
                 record_id = generate_record_id(SHEET_CARE_LOG)
                 created_at = now.strftime("%Y-%m-%d %H:%M:%S")
-                saved_photos = _save_attached_photos(cam_file, gal_files, record_id)
+                saved_photos = _save_attached_photos(attached_photos, record_id)
 
                 final_official = official_note.strip() or raw_note.strip()
                 record = {
@@ -908,6 +873,7 @@ def _render_form_program(
     if st.session_state.pop("reset_prg_form", False):
         st.session_state["prg_name"] = ""
         st.session_state["prg_content"] = ""
+        st.session_state["prg_vf_open"] = False
         st.session_state.pop("prg_ai_engine", None)
 
     pending_ai = st.session_state.pop("pending_prg_content", None)
@@ -938,8 +904,8 @@ def _render_form_program(
         key="prg_participants",
     )
 
-    st.markdown('<div class="section-heading">2. 진행내용 및 어르신 반응</div>', unsafe_allow_html=True)
-    _render_voice_badge()
+    st.markdown('<div class="section-heading">2. 진행내용 및 어르신 반응 (실시간 음성 입력 지원)</div>', unsafe_allow_html=True)
+    render_voice_input_widget("진행내용 및 반응", "prg_voice")
     prg_content = st.text_area(
         "📝 진행내용 및 반응",
         height=140,
@@ -964,7 +930,7 @@ def _render_form_program(
     if st.session_state.get("prg_ai_engine"):
         st.caption(f"✨ 변환 엔진: **{st.session_state['prg_ai_engine']}**")
 
-    cam_file, gal_files = _render_photo_capture_block("prg")
+    attached_photos = render_camera_and_gallery_widget("prg")
 
     eval_code = st.text_input("🏷️ 평가영역코드", value="E4_급여제공", key="prg_eval")
 
@@ -976,7 +942,7 @@ def _render_form_program(
             with st.spinner("구글 시트에 저장하는 중입니다..."):
                 record_id = generate_record_id(SHEET_PROGRAM_LOG)
                 date_str = prg_date.strftime("%Y-%m-%d")
-                saved_photos = _save_attached_photos(cam_file, gal_files, record_id)
+                saved_photos = _save_attached_photos(attached_photos, record_id)
                 record = {
                     "기록ID": record_id,
                     "진행일자": date_str,
@@ -1011,6 +977,7 @@ def _render_form_safety(staff_codes: list[str], format_staff: Any) -> None:
     if st.session_state.pop("reset_safe_form", False):
         st.session_state["safe_result"] = ""
         st.session_state["safe_action"] = ""
+        st.session_state["safe_vf_open"] = False
         st.session_state.pop("safe_ai_engine", None)
 
     pending_ai = st.session_state.pop("pending_safe_result", None)
@@ -1030,8 +997,8 @@ def _render_form_safety(staff_codes: list[str], format_staff: Any) -> None:
         )
         safe_status = st.radio("🚦 이상유무", SAFETY_STATUS_OPTIONS, horizontal=True, key="safe_status")
 
-    st.markdown('<div class="section-heading">2. 점검항목 결과 및 조치내용</div>', unsafe_allow_html=True)
-    _render_voice_badge()
+    st.markdown('<div class="section-heading">2. 점검항목 결과 및 조치내용 (실시간 음성 입력 지원)</div>', unsafe_allow_html=True)
+    render_voice_input_widget("점검항목 및 결과", "safe_voice")
     safe_result = st.text_area(
         "📋 점검항목 및 결과",
         height=120,
@@ -1063,7 +1030,7 @@ def _render_form_safety(staff_codes: list[str], format_staff: Any) -> None:
         key="safe_action",
     )
 
-    cam_file, gal_files = _render_photo_capture_block("safe")
+    attached_photos = render_camera_and_gallery_widget("safe")
 
     eval_code = st.text_input("🏷️ 평가영역코드", value="E2_환경안전", key="safe_eval")
 
@@ -1075,7 +1042,7 @@ def _render_form_safety(staff_codes: list[str], format_staff: Any) -> None:
             with st.spinner("구글 시트에 저장하는 중입니다..."):
                 record_id = generate_record_id(SHEET_SAFETY_LOG)
                 date_str = safe_date.strftime("%Y-%m-%d")
-                saved_photos = _save_attached_photos(cam_file, gal_files, record_id)
+                saved_photos = _save_attached_photos(attached_photos, record_id)
                 record = {
                     "기록ID": record_id,
                     "점검일자": date_str,
@@ -1110,6 +1077,7 @@ def _render_form_meeting(staff_codes: list[str], format_staff: Any) -> None:
     if st.session_state.pop("reset_edu_form", False):
         st.session_state["edu_title"] = ""
         st.session_state["edu_content"] = ""
+        st.session_state["edu_vf_open"] = False
         st.session_state.pop("edu_ai_engine", None)
 
     pending_ai = st.session_state.pop("pending_edu_content", None)
@@ -1143,8 +1111,8 @@ def _render_form_meeting(staff_codes: list[str], format_staff: Any) -> None:
         key="edu_attendees",
     )
 
-    st.markdown('<div class="section-heading">2. 주요내용 및 결정사항</div>', unsafe_allow_html=True)
-    _render_voice_badge()
+    st.markdown('<div class="section-heading">2. 주요내용 및 결정사항 (실시간 음성 입력 지원)</div>', unsafe_allow_html=True)
+    render_voice_input_widget("주요내용 및 결정사항", "edu_voice")
     edu_content = st.text_area(
         "📋 주요내용 및 결정사항",
         height=140,
@@ -1169,7 +1137,7 @@ def _render_form_meeting(staff_codes: list[str], format_staff: Any) -> None:
     if st.session_state.get("edu_ai_engine"):
         st.caption(f"✨ 변환 엔진: **{st.session_state['edu_ai_engine']}**")
 
-    cam_file, gal_files = _render_photo_capture_block("edu")
+    attached_photos = render_camera_and_gallery_widget("edu")
 
     eval_code = st.text_input("🏷️ 평가영역코드", value="E1_기관운영", key="edu_eval")
 
@@ -1181,7 +1149,7 @@ def _render_form_meeting(staff_codes: list[str], format_staff: Any) -> None:
             with st.spinner("구글 시트에 저장하는 중입니다..."):
                 record_id = generate_record_id(SHEET_MEETING_LOG)
                 date_str = edu_date.strftime("%Y-%m-%d")
-                saved_photos = _save_attached_photos(cam_file, gal_files, record_id)
+                saved_photos = _save_attached_photos(attached_photos, record_id)
                 record = {
                     "기록ID": record_id,
                     "실시일자": date_str,
