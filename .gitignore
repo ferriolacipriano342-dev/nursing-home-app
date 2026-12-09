@@ -5,6 +5,9 @@ service_account.json
 *.key
 .env
 
+# Uploaded runtime photos
+uploaded_photos/
+
 # Python cache & virtual environments
 __pycache__/
 *.py[cod]
