@@ -10,7 +10,15 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from ai_converter import convert_to_official_style
+from ai_converter import (
+    VISION_PURPOSES,
+    analyze_field_photo,
+    analyze_resident_health_trend,
+    convert_to_official_style,
+    generate_guardian_report,
+    is_gemini_connected,
+    run_mock_audit,
+)
 from facility_profiles import (
     DEFAULT_FACILITY_NAME,
     FACILITY_GROUP_HOME,
@@ -18,8 +26,12 @@ from facility_profiles import (
     get_facility_profile,
     is_active_resident_status,
 )
-from media_widgets import render_camera_and_gallery_widget, render_voice_input_widget
-from print_template import build_a4_print_html
+from media_widgets import (
+    render_camera_and_gallery_widget,
+    render_clipboard_copy_button,
+    render_voice_input_widget,
+)
+from print_template import build_a4_print_html, build_audit_report_a4_html
 from sheets_client import (
     LOG_SHEET_META,
     PRIMARY_SPREADSHEET_URL,
@@ -134,13 +146,14 @@ def inject_premium_css() -> None:
         }
         .saas-header-title {
             margin: 0;
-            font-size: 2.05rem !important;
+            font-size: clamp(1.35rem, 2.4vw, 2.1rem) !important;
             font-weight: 900 !important;
             color: #FFFFFF !important;
-            letter-spacing: 0.02em;
+            letter-spacing: 0.015em;
             line-height: 1.25;
             text-align: center;
             text-shadow: 0 2px 10px rgba(15, 23, 42, 0.35);
+            white-space: nowrap;
         }
         .saas-header-org {
             margin: 0.55rem 0 0 0;
@@ -170,14 +183,14 @@ def inject_premium_css() -> None:
         .stTabs [data-baseweb="tab"] {
             flex: 1;
             justify-content: center;
-            min-height: 58px;
+            min-height: 56px;
             border-radius: 12px;
-            font-size: 1.05rem !important;
+            font-size: 0.98rem !important;
             font-weight: 700 !important;
             color: #1E293B !important;
             background: #F8FAFC !important;
             border: 1px solid #E2E8F0 !important;
-            padding: 12px 14px !important;
+            padding: 10px 10px !important;
             transition: all 0.18s ease;
         }
         .stTabs [data-baseweb="tab"]:hover {
@@ -186,9 +199,14 @@ def inject_premium_css() -> None:
             border-color: #93C5FD !important;
         }
         .stTabs [data-baseweb="tab"] p {
-            font-size: 1.05rem !important;
+            font-size: 0.98rem !important;
             font-weight: 700 !important;
             color: inherit !important;
+        }
+        .stTabs [data-baseweb="tab"]:nth-child(4) {
+            background: linear-gradient(135deg, #EEF2FF 0%, #ECFDF5 100%) !important;
+            border-color: #A5B4FC !important;
+            color: #312E81 !important;
         }
         .stTabs [aria-selected="true"] {
             background: linear-gradient(135deg, #1E3A5F 0%, #0F766E 100%) !important;
@@ -197,9 +215,47 @@ def inject_premium_css() -> None:
             border-bottom: 4px solid #34D399 !important;
             box-shadow: 0 6px 18px rgba(15, 118, 110, 0.30) !important;
         }
+        .stTabs [aria-selected="true"]:nth-child(4) {
+            background: linear-gradient(135deg, #312E81 0%, #0F766E 100%) !important;
+            border-bottom: 4px solid #34D399 !important;
+            box-shadow: 0 6px 18px rgba(49, 46, 129, 0.34) !important;
+        }
         .stTabs [aria-selected="true"] p {
             color: #FFFFFF !important;
             font-weight: 800 !important;
+        }
+
+        /* AI 모의감사 신호등 카드 */
+        .audit-score-hero {
+            background: linear-gradient(135deg, #1E1B4B 0%, #1E3A5F 55%, #0F766E 100%);
+            color: #FFFFFF;
+            border-radius: 18px;
+            padding: 1.4rem 1.7rem;
+            margin: 0.8rem 0 1.1rem 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 16px;
+            box-shadow: 0 10px 24px rgba(30, 27, 75, 0.22);
+        }
+        .audit-score-num {
+            font-size: 2.5rem;
+            font-weight: 900;
+            color: #6EE7B7;
+            line-height: 1.1;
+        }
+        .audit-card-red {
+            background: #FEF2F2; border: 1.5px solid #FCA5A5; border-left: 6px solid #DC2626;
+            border-radius: 12px; padding: 0.9rem 1.1rem; margin-bottom: 0.65rem;
+        }
+        .audit-card-amber {
+            background: #FFFBEB; border: 1.5px solid #FCD34D; border-left: 6px solid #D97706;
+            border-radius: 12px; padding: 0.9rem 1.1rem; margin-bottom: 0.65rem;
+        }
+        .audit-card-green {
+            background: #ECFDF5; border: 1.5px solid #6EE7B7; border-left: 6px solid #059669;
+            border-radius: 12px; padding: 0.85rem 1.1rem; margin-bottom: 0.55rem;
         }
 
         /* 사이드바 스타일 고도화 */
@@ -655,6 +711,40 @@ def render_sidebar_control_center(
                 unsafe_allow_html=True,
             )
 
+        # 4) 제미나이 AI 엔진 설정 및 연결 상태 배지
+        st.markdown('<div class="sb-section-title">🤖 4. AI 엔진 설정</div>', unsafe_allow_html=True)
+        ai_ok, ai_source = is_gemini_connected()
+        if ai_ok:
+            st.markdown(
+                f'<div class="sb-role-badge director">🟢 Gemini AI 연결됨<br/><span style="font-weight:500;">모델: gemini-2.5-flash ({html.escape(ai_source)})</span></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="sb-role-badge staff" style="background:#FFFBEB; border-color:#FCD34D; color:#92400E;">🟡 API 키 미설정 - 기본 보정 모드<br/><span style="font-weight:500;">표준 요양 문체·규칙 엔진으로 안전 작동 중</span></div>',
+                unsafe_allow_html=True,
+            )
+
+        if is_director:
+            with st.expander("🔑 Gemini API 키 임시 설정 (시설장 전용)"):
+                key_input = st.text_input(
+                    "GEMINI_API_KEY",
+                    type="password",
+                    value=st.session_state.get("runtime_gemini_api_key", ""),
+                    placeholder="AIza...",
+                    key="sb_gemini_key_input",
+                )
+                k1, k2 = st.columns(2)
+                with k1:
+                    if st.button("적용", key="sb_apply_gemini_key", use_container_width=True):
+                        st.session_state["runtime_gemini_api_key"] = key_input.strip()
+                        st.rerun()
+                with k2:
+                    if st.button("초기화", key="sb_clear_gemini_key", use_container_width=True):
+                        st.session_state["runtime_gemini_api_key"] = ""
+                        st.rerun()
+                st.caption("Streamlit Cloud Secrets에 등록하면 영구 적용됩니다.")
+
     return clean_org_name, get_facility_profile(selected_type), is_director, current_user
 
 
@@ -973,6 +1063,47 @@ def render_tab_smart_input(
         _render_form_meeting(staff_codes, format_staff, facility_name, profile, current_user)
 
 
+def _render_vision_analysis_bar(
+    attached_photos: list[Any],
+    prefix: str,
+    log_type: str,
+    profile: dict[str, Any],
+    raw_pending_key: str | None,
+    official_pending_key: str,
+) -> None:
+    """첨부된 현장 사진을 Gemini Vision으로 판독해 입력창에 자동 채우는 바."""
+    if not attached_photos:
+        return
+    vc1, vc2 = st.columns([1.1, 1.4])
+    with vc1:
+        purpose = st.selectbox(
+            "🔍 AI 사진 판독 용도",
+            options=VISION_PURPOSES,
+            key=f"{prefix}_vision_purpose",
+        )
+    with vc2:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if st.button(
+            "✨ AI 사진 자동 판독 → 기록 채우기",
+            key=f"{prefix}_btn_vision",
+            use_container_width=True,
+        ):
+            photo = attached_photos[0]
+            with st.spinner("Gemini Vision이 사진을 판독해 기록을 작성하는 중입니다..."):
+                raw_out, off_out, eng = analyze_field_photo(
+                    image_bytes=photo.getvalue(),
+                    mime_type=getattr(photo, "type", None) or "image/jpeg",
+                    purpose=purpose,
+                    log_type=log_type,
+                    facility_profile=profile,
+                )
+            if raw_pending_key:
+                st.session_state[raw_pending_key] = raw_out
+            st.session_state[official_pending_key] = off_out
+            st.session_state[f"{prefix}_ai_engine"] = eng
+            st.rerun()
+
+
 def _render_form_care(
     active_res: pd.DataFrame,
     resident_codes: list[str],
@@ -991,6 +1122,9 @@ def _render_form_care(
         st.session_state["care_vf_open"] = False
         st.session_state.pop("care_ai_engine", None)
 
+    pending_raw = st.session_state.pop("pending_care_raw", None)
+    if pending_raw is not None:
+        st.session_state["care_raw_note"] = pending_raw
     pending_ai = st.session_state.pop("pending_care_official", None)
     if pending_ai is not None:
         st.session_state["care_official_note"] = pending_ai
@@ -1171,8 +1305,21 @@ def _render_form_care(
         height=110,
         key="care_official_note",
     )
+    render_clipboard_copy_button(
+        official_note.strip() or raw_note.strip(),
+        "📋 기존 전산(케어포·이지케어·롱텀) 붙여넣기용 복사",
+        accent="indigo",
+    )
 
     attached_photos = render_camera_and_gallery_widget("care")
+    _render_vision_analysis_bar(
+        attached_photos,
+        prefix="care",
+        log_type=profile["care_tab_title"],
+        profile=profile,
+        raw_pending_key="pending_care_raw",
+        official_pending_key="pending_care_official",
+    )
 
     base_eval = profile["default_eval_care"]
     eval_code = f"{base_eval}, {profile['default_eval_rights']}" if need_guardian else base_eval
@@ -1289,8 +1436,21 @@ def _render_form_program(
 
     if st.session_state.get("prg_ai_engine"):
         st.caption(f"✨ 변환 엔진: **{st.session_state['prg_ai_engine']}**")
+    render_clipboard_copy_button(
+        prg_content.strip(),
+        "📋 기존 전산(케어포·이지케어·롱텀) 붙여넣기용 복사",
+        accent="indigo",
+    )
 
     attached_photos = render_camera_and_gallery_widget("prg")
+    _render_vision_analysis_bar(
+        attached_photos,
+        prefix="prg",
+        log_type="프로그램 운영일지",
+        profile=profile,
+        raw_pending_key=None,
+        official_pending_key="pending_prg_content",
+    )
 
     eval_code = st.text_input(
         "🏷️ 평가영역코드",
@@ -1394,6 +1554,11 @@ def _render_form_safety(
 
     if st.session_state.get("safe_ai_engine"):
         st.caption(f"✨ 변환 엔진: **{st.session_state['safe_ai_engine']}**")
+    render_clipboard_copy_button(
+        safe_result.strip(),
+        "📋 기존 전산(케어포·이지케어·롱텀) 붙여넣기용 복사",
+        accent="indigo",
+    )
 
     safe_action = st.text_area(
         "🔧 조치내용 (이상 발생 시 또는 예방 조치 사항)",
@@ -1403,6 +1568,14 @@ def _render_form_safety(
     )
 
     attached_photos = render_camera_and_gallery_widget("safe")
+    _render_vision_analysis_bar(
+        attached_photos,
+        prefix="safe",
+        log_type="환경안전·소독 일지",
+        profile=profile,
+        raw_pending_key=None,
+        official_pending_key="pending_safe_result",
+    )
 
     eval_code = st.text_input(
         "🏷️ 평가영역코드",
@@ -1519,8 +1692,21 @@ def _render_form_meeting(
 
     if st.session_state.get("edu_ai_engine"):
         st.caption(f"✨ 변환 엔진: **{st.session_state['edu_ai_engine']}**")
+    render_clipboard_copy_button(
+        edu_content.strip(),
+        "📋 기존 전산(케어포·이지케어·롱텀) 붙여넣기용 복사",
+        accent="indigo",
+    )
 
     attached_photos = render_camera_and_gallery_widget("edu")
+    _render_vision_analysis_bar(
+        attached_photos,
+        prefix="edu",
+        log_type="회의 및 교육 일지",
+        profile=profile,
+        raw_pending_key=None,
+        official_pending_key="pending_edu_content",
+    )
 
     eval_code = st.text_input(
         "🏷️ 평가영역코드",
@@ -1865,6 +2051,317 @@ def render_tab_print_and_approve(
 
 
 # ==============================================================================
+# TAB 4: 🤖 AI 스마트평가 비서 (제미나이 특화 3대 초격차 기능)
+# ==============================================================================
+def _filter_df_by_days(df: pd.DataFrame, days: int | None) -> pd.DataFrame:
+    if df.empty or days is None or "_기준일자" not in df.columns:
+        return df.copy()
+    cutoff = get_kst_now().date() - timedelta(days=days)
+    return df[df["_기준일자"].notna() & (df["_기준일자"] >= cutoff)].copy()
+
+
+def render_tab_ai_assistant(
+    residents_df: pd.DataFrame,
+    all_logs: dict[str, pd.DataFrame],
+    facility_name: str,
+    profile: dict[str, Any],
+    is_director: bool,
+) -> None:
+    ai_ok, ai_source = is_gemini_connected()
+    if ai_ok:
+        st.caption(f"🟢 **Gemini 2.5 Flash AI 초격차 모드 작동 중** ({ai_source})")
+    else:
+        st.info(
+            "🟡 현재 `GEMINI_API_KEY`가 설정되지 않아 **표준 요양 분석·템플릿 모드**로 안전하게 작동합니다. "
+            "시설장 모드 로그인 후 왼쪽 사이드바 **[🤖 4. AI 엔진 설정]**에 API 키를 입력하면 Gemini 2.5 Flash 심층 진단이 즉시 활성화됩니다."
+        )
+
+    ai_mode = st.radio(
+        "AI 기능 선택",
+        options=[
+            "🛡️ AI 공단 평가·현지조사 사전 감사관",
+            "🧠 AI 어르신 상태변화 추이 & 조기경보",
+            "💌 AI 보호자 안심 리포트 (카톡·문자)",
+        ],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="ai_assistant_submode",
+    )
+
+    care_df = all_logs.get(SHEET_CARE_LOG, pd.DataFrame())
+    prg_df = all_logs.get(SHEET_PROGRAM_LOG, pd.DataFrame())
+    safe_df = all_logs.get(SHEET_SAFETY_LOG, pd.DataFrame())
+    edu_df = all_logs.get(SHEET_MEETING_LOG, pd.DataFrame())
+
+    # ------------------------------------------------------------------
+    # 1) 🛡️ AI 공단 평가·현지조사 사전 감사관
+    # ------------------------------------------------------------------
+    if ai_mode.startswith("🛡️"):
+        st.markdown('<div class="section-heading">🛡️ AI 공단 평가·현지조사 사전 모의감사관</div>', unsafe_allow_html=True)
+        if is_director:
+            st.caption("👑 시설장 심층 진단 모드: 공단 평가위원 관점에서 전수 감사 및 A4 진단 보고서 출력이 가능합니다.")
+        else:
+            st.caption("👤 담당자 열람 모드: 사전 모의감사 결과를 확인하고 기록 품질을 사전에 보완할 수 있습니다.")
+
+        pc1, pc2 = st.columns([1.2, 1.8])
+        with pc1:
+            period_opt = st.selectbox(
+                "📅 감사 대상 기간",
+                options=["최근 7일", "최근 30일", "전체 기간"],
+                index=1,
+                key="audit_period_opt",
+            )
+        days_map = {"최근 7일": 7, "최근 30일": 30, "전체 기간": None}
+        days_val = days_map[period_opt]
+
+        with pc2:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            run_audit_clicked = st.button(
+                "🔍 AI 공단 모의감사 실행",
+                type="primary",
+                use_container_width=True,
+                key="btn_run_mock_audit",
+            )
+
+        if run_audit_clicked:
+            with st.spinner("공단 평가위원 AI가 누적 기록을 전수 감사하는 중입니다..."):
+                result = run_mock_audit(
+                    residents_df=residents_df,
+                    care_df=_filter_df_by_days(care_df, days_val),
+                    program_df=_filter_df_by_days(prg_df, days_val),
+                    safety_df=_filter_df_by_days(safe_df, days_val),
+                    meeting_df=_filter_df_by_days(edu_df, days_val),
+                    period_label=period_opt,
+                    facility_name=facility_name,
+                    facility_profile=profile,
+                )
+            st.session_state["last_audit_result"] = result
+
+        audit_res = st.session_state.get("last_audit_result")
+        if audit_res:
+            st.markdown(
+                f"""
+                <div class="audit-score-hero">
+                    <div>
+                        <div style="font-size:0.95rem; color:#A5F3FC; font-weight:700;">
+                            종합 공단평가 안전 점수 ({html.escape(str(audit_res['period_label']))} · {audit_res['total_checked']}건 점검)
+                        </div>
+                        <div class="audit-score-num">
+                            {audit_res['score']}점 <span style="font-size:1.15rem; color:#FFFFFF;">/ 100 · {html.escape(str(audit_res['grade_label']))}</span>
+                        </div>
+                    </div>
+                    <div style="max-width:560px; font-size:0.98rem; line-height:1.55; color:#F1F5F9;">
+                        {html.escape(str(audit_res['summary']))}
+                        <div style="margin-top:6px; font-size:0.84rem; color:#CBD5E1;">분석 엔진: {html.escape(str(audit_res['engine']))}</div>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            highs = audit_res.get("high_risks") or []
+            meds = audit_res.get("medium_risks") or []
+            goods = audit_res.get("good_points") or []
+
+            if highs:
+                st.markdown(f"**🔴 즉시 보완 필요 ({len(highs)}건)**")
+                for h in highs:
+                    st.markdown(
+                        f"""
+                        <div class="audit-card-red">
+                            <div style="font-weight:800; color:#991B1B;">[{html.escape(str(h.get('category', '')))}] {html.escape(str(h.get('target', '')))}</div>
+                            <div style="margin-top:4px; color:#1E293B;">{html.escape(str(h.get('detail', '')))}</div>
+                            <div style="margin-top:6px; font-size:0.94rem; color:#0F766E; font-weight:700;">💡 수정 권장: {html.escape(str(h.get('suggestion', '')))}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+            if meds:
+                st.markdown(f"**🟠 주의 점검 ({len(meds)}건)**")
+                for m in meds:
+                    st.markdown(
+                        f"""
+                        <div class="audit-card-amber">
+                            <div style="font-weight:800; color:#92400E;">[{html.escape(str(m.get('category', '')))}] {html.escape(str(m.get('target', '')))}</div>
+                            <div style="margin-top:4px; color:#1E293B;">{html.escape(str(m.get('detail', '')))}</div>
+                            <div style="margin-top:6px; font-size:0.94rem; color:#1E3A5F; font-weight:700;">💡 보완 제안: {html.escape(str(m.get('suggestion', '')))}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+            if goods:
+                st.markdown(f"**🟢 양호 항목 ({len(goods)}건)**")
+                for g in goods:
+                    st.markdown(
+                        f'<div class="audit-card-green">✅ {html.escape(str(g))}</div>',
+                        unsafe_allow_html=True,
+                    )
+
+            ac1, ac2 = st.columns([2, 1])
+            with ac1:
+                if st.button("🖨️ A4 모의감사 진단 보고서 인쇄 / PDF 저장", type="primary", use_container_width=True, key="btn_print_audit_a4"):
+                    st.session_state["show_audit_a4"] = True
+                    st.session_state["audit_a4_autoprint"] = True
+            with ac2:
+                dl_audit = build_audit_report_a4_html(audit_res, facility_name, profile, auto_print=False)
+                st.download_button(
+                    "📥 진단 보고서 HTML 저장",
+                    data=dl_audit.encode("utf-8"),
+                    file_name=f"{facility_name}_AI모의감사보고서_{get_kst_now().strftime('%Y%m%d_%H%M')}.html",
+                    mime="text/html",
+                    use_container_width=True,
+                    key="btn_dl_audit_a4",
+                )
+
+            if st.session_state.get("show_audit_a4"):
+                auto_p = st.session_state.pop("audit_a4_autoprint", False)
+                audit_html = build_audit_report_a4_html(audit_res, facility_name, profile, auto_print=auto_p)
+                components.html(audit_html, height=960, scrolling=True)
+
+    # ------------------------------------------------------------------
+    # 2) 🧠 AI 어르신 상태변화 추이 & 조기경보
+    # ------------------------------------------------------------------
+    elif ai_mode.startswith("🧠"):
+        st.markdown('<div class="section-heading">🧠 AI 어르신 상태변화 추이 & 조기경보</div>', unsafe_allow_html=True)
+        active_res = (
+            residents_df[residents_df["상태"].apply(is_active_resident_status)].copy()
+            if not residents_df.empty
+            else pd.DataFrame()
+        )
+        res_codes = [c for c in active_res["수급자코드"].astype(str).str.strip().tolist() if c] if not active_res.empty else []
+        if not res_codes:
+            st.warning("분석할 활성 수급자가 없습니다.")
+            return
+
+        tc1, tc2, tc3 = st.columns([1.2, 1.0, 1.2])
+        with tc1:
+            sel_res = st.selectbox("👴 대상 어르신 선택", res_codes, key="trend_res_sel")
+        with tc2:
+            trend_period = st.selectbox("📅 분석 기간", ["최근 7일", "최근 14일", "최근 30일", "전체 기간"], index=2, key="trend_period_sel")
+        with tc3:
+            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            run_trend = st.button("🧠 AI 상태변화 분석 실행", type="primary", use_container_width=True, key="btn_run_trend")
+
+        t_days_map = {"최근 7일": 7, "최근 14일": 14, "최근 30일": 30, "전체 기간": None}
+        res_logs = _filter_df_by_days(care_df, t_days_map[trend_period])
+        if not res_logs.empty and "수급자코드" in res_logs.columns:
+            res_logs = res_logs[res_logs["수급자코드"].astype(str).str.strip() == sel_res].copy()
+
+        # 식사·배설 분포 미니 차트
+        if not res_logs.empty:
+            ch1, ch2 = st.columns(2)
+            with ch1:
+                st.markdown("**🍚 식사 섭취량 분포**")
+                meal_counts = res_logs["식사_섭취량"].value_counts()
+                st.bar_chart(meal_counts, height=200)
+            with ch2:
+                st.markdown("**🚻 배설 상태 분포**")
+                excr_counts = res_logs["배설_상태"].value_counts()
+                st.bar_chart(excr_counts, height=200)
+
+        if run_trend:
+            res_row = active_res[active_res["수급자코드"].astype(str).str.strip() == sel_res].iloc[0].to_dict()
+            with st.spinner("어르신의 미세한 상태변화와 조기경보 징후를 분석 중입니다..."):
+                trend_res = analyze_resident_health_trend(res_row, res_logs, trend_period, profile)
+            st.session_state["last_trend_result"] = (sel_res, trend_res)
+
+        saved_trend = st.session_state.get("last_trend_result")
+        if saved_trend and saved_trend[0] == sel_res:
+            tr = saved_trend[1]
+            m = tr["metrics"]
+            st.markdown(
+                f"""
+                <div class="saas-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <strong style="font-size:1.15rem; color:#1E3A5F;">{html.escape(sel_res)} 상태변화 AI 종합 진단</strong>
+                        <span class="mode-pill" style="margin:0;">{html.escape(str(tr['risk_level']))}</span>
+                    </div>
+                    <p style="margin-top:0.65rem; font-size:1.02rem; color:#1E293B; line-height:1.6;">{html.escape(str(tr['summary']))}</p>
+                    <div style="font-size:0.88rem; color:#64748B;">
+                        분석 기록 {m['total']}건 · 식사저하 {m['low_meal']}건 · 배설이상 {m['excr_issue']}건 · 간호인계 {m['nursing_cnt']}건 | 엔진: {html.escape(str(tr['engine']))}
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            w_col, a_col = st.columns(2)
+            with w_col:
+                st.markdown("**🚨 조기경보 징후**")
+                for w in tr.get("warnings", []):
+                    st.markdown(f'<div class="audit-card-amber">⚠️ {html.escape(str(w))}</div>', unsafe_allow_html=True)
+            with a_col:
+                st.markdown("**🩺 권장 대응 방안**")
+                for a in tr.get("actions", []):
+                    st.markdown(f'<div class="audit-card-green">✅ {html.escape(str(a))}</div>', unsafe_allow_html=True)
+
+    # ------------------------------------------------------------------
+    # 3) 💌 AI 보호자 안심 리포트 (카톡·문자 발송용)
+    # ------------------------------------------------------------------
+    else:
+        st.markdown('<div class="section-heading">💌 AI 보호자 안심 리포트 (카카오톡·문자 원클릭 생성)</div>', unsafe_allow_html=True)
+        active_res = (
+            residents_df[residents_df["상태"].apply(is_active_resident_status)].copy()
+            if not residents_df.empty
+            else pd.DataFrame()
+        )
+        res_codes = [c for c in active_res["수급자코드"].astype(str).str.strip().tolist() if c] if not active_res.empty else []
+        if not res_codes:
+            st.warning("리포트를 생성할 활성 수급자가 없습니다.")
+            return
+
+        pending_rep = st.session_state.pop("pending_guardian_report", None)
+        if pending_rep is not None:
+            st.session_state["guardian_report_text"] = pending_rep
+
+        gc1, gc2, gc3 = st.columns([1.1, 1.0, 1.3])
+        with gc1:
+            g_res = st.selectbox("👴 어르신 선택", res_codes, key="guard_res_sel")
+        with gc2:
+            g_period = st.selectbox("📅 기간", ["최근 1주", "최근 1개월"], key="guard_period_sel")
+        with gc3:
+            g_tone = st.selectbox("💬 어조", ["따뜻하고 정중한 존댓말", "간결한 핵심 요약"], key="guard_tone_sel")
+
+        if st.button("✨ 보호자 안부 리포트 생성", type="primary", use_container_width=True, key="btn_gen_guardian"):
+            days_n = 7 if g_period == "최근 1주" else 30
+            r_care = _filter_df_by_days(care_df, days_n)
+            if not r_care.empty and "수급자코드" in r_care.columns:
+                r_care = r_care[r_care["수급자코드"].astype(str).str.strip() == g_res]
+            r_prg = _filter_df_by_days(prg_df, days_n)
+            res_row = active_res[active_res["수급자코드"].astype(str).str.strip() == g_res].iloc[0].to_dict()
+
+            with st.spinner("따뜻한 보호자 안부 메시지를 작성하는 중입니다..."):
+                msg, eng = generate_guardian_report(
+                    resident_info=res_row,
+                    care_logs_df=r_care,
+                    program_logs_df=r_prg,
+                    period_label=g_period,
+                    tone=g_tone,
+                    facility_name=facility_name,
+                    facility_profile=profile,
+                )
+            st.session_state["pending_guardian_report"] = msg
+            st.session_state["guardian_report_engine"] = eng
+            st.rerun()
+
+        if st.session_state.get("guardian_report_engine"):
+            st.caption(f"✨ 생성 엔진: **{st.session_state['guardian_report_engine']}** (발송 전 자유롭게 수정하실 수 있습니다)")
+
+        report_msg = st.text_area(
+            "💌 생성된 보호자 안부 메시지 (카카오톡 · 문자 발송용)",
+            height=240,
+            placeholder="위 [✨ 보호자 안부 리포트 생성] 버튼을 누르면 3초 만에 메시지가 작성됩니다.",
+            key="guardian_report_text",
+        )
+        render_clipboard_copy_button(
+            report_msg.strip(),
+            "📋 카카오톡 · 문자 발송용 메시지 원클릭 복사",
+            accent="teal",
+        )
+
+
+# ==============================================================================
 # MAIN
 # ==============================================================================
 def main() -> None:
@@ -1888,11 +2385,12 @@ def main() -> None:
     facility_name, profile, is_director, current_user = render_sidebar_control_center(staff_df)
     render_luxury_header(facility_name)
 
-    tab1, tab2, tab3 = st.tabs(
+    tab1, tab2, tab3, tab4 = st.tabs(
         [
             "📊 통합 현황 & 법정 기한 경보",
             "📝 현장 스마트 기록 (4대 평가일지)",
             "🖨️ 공단평가 A4 서식 출력 & 시설장 결재",
+            "🤖 AI 스마트평가 비서",
         ]
     )
 
@@ -1904,6 +2402,9 @@ def main() -> None:
 
     with tab3:
         render_tab_print_and_approve(all_logs, facility_name, profile, is_director, current_user)
+
+    with tab4:
+        render_tab_ai_assistant(residents_df, all_logs, facility_name, profile, is_director)
 
 
 if __name__ == "__main__":

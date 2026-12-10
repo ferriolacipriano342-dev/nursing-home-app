@@ -858,3 +858,120 @@ def render_camera_and_gallery_widget(prefix: str) -> list[Any]:
                 st.image(photo_file, caption=photo_file.name, use_container_width=True)
 
     return photos
+
+
+def render_clipboard_copy_button(
+    text_to_copy: str,
+    button_label: str = "📋 기존 전산(케어포·이지케어·롱텀) 붙여넣기용 복사",
+    accent: str = "indigo",
+) -> None:
+    """원클릭 클립보드 복사 버튼 (HTTPS Clipboard API + 구형/iframe execCommand 자동 폴백)."""
+    safe_text = json.dumps(text_to_copy or "", ensure_ascii=False)
+    safe_label = json.dumps(button_label, ensure_ascii=False)
+    bg_grad = (
+        "linear-gradient(135deg, #312E81 0%, #0F766E 100%)"
+        if accent == "indigo"
+        else "linear-gradient(135deg, #1E3A5F 0%, #0F766E 100%)"
+    )
+
+    html_code = f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+        font-family: 'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+        background: transparent;
+        padding: 2px;
+        overflow: hidden;
+    }}
+    .copy-btn {{
+        width: 100%;
+        min-height: 48px;
+        padding: 11px 16px;
+        border: none;
+        border-radius: 12px;
+        background: {bg_grad};
+        color: #FFFFFF;
+        font-size: 15px;
+        font-weight: 800;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(30, 58, 95, 0.22);
+        transition: transform 0.12s ease, filter 0.15s ease;
+    }}
+    .copy-btn:hover {{
+        filter: brightness(1.06);
+        transform: translateY(-1px);
+    }}
+    .copy-btn.done {{
+        background: linear-gradient(135deg, #059669 0%, #10B981 100%);
+    }}
+    .copy-btn.empty {{
+        background: #94A3B8;
+        cursor: not-allowed;
+    }}
+</style>
+</head>
+<body>
+<button id="copyBtn" class="copy-btn" type="button"></button>
+<script>
+(function() {{
+    const TEXT = {safe_text};
+    const LABEL = {safe_label};
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = LABEL;
+
+    if (!TEXT.trim()) {{
+        btn.classList.add('empty');
+    }}
+
+    function fallbackCopy(str) {{
+        const ta = document.createElement('textarea');
+        ta.value = str;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        let ok = false;
+        try {{ ok = document.execCommand('copy'); }} catch (e) {{}}
+        document.body.removeChild(ta);
+        return ok;
+    }}
+
+    btn.addEventListener('click', async function() {{
+        if (!TEXT.trim()) {{
+            btn.textContent = '⚠️ 복사할 문장이 없습니다. 먼저 내용을 입력하거나 AI 변환을 눌러주세요.';
+            setTimeout(() => {{ btn.textContent = LABEL; }}, 2200);
+            return;
+        }}
+        let copied = false;
+        try {{
+            if (navigator.clipboard && navigator.clipboard.writeText) {{
+                await navigator.clipboard.writeText(TEXT);
+                copied = true;
+            }}
+        }} catch (e) {{}}
+        if (!copied) {{
+            copied = fallbackCopy(TEXT);
+        }}
+        if (copied) {{
+            btn.classList.add('done');
+            btn.textContent = '✅ 클립보드 복사 완료! Ctrl+V(붙여넣기)로 바로 사용하세요';
+            setTimeout(() => {{
+                btn.classList.remove('done');
+                btn.textContent = LABEL;
+            }}, 2400);
+        }} else {{
+            btn.textContent = '⚠️ 자동 복사가 차단되었습니다. 위 텍스트를 직접 선택해 복사해 주세요.';
+            setTimeout(() => {{ btn.textContent = LABEL; }}, 2600);
+        }}
+    }});
+}})();
+</script>
+</body>
+</html>
+"""
+    components.html(html_code, height=58, scrolling=False)
+

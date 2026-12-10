@@ -747,3 +747,198 @@ def build_a4_print_html(
 </body>
 </html>
 """
+
+
+def build_audit_report_a4_html(
+    audit_result: dict[str, object],
+    facility_name: str,
+    facility_profile: dict[str, object],
+    auto_print: bool = True,
+) -> str:
+    """AI 공단 평가·현지조사 사전 모의감사 진단 보고서 A4 인쇄용 HTML 생성."""
+    printed_at = get_kst_now().strftime("%Y-%m-%d %H:%M")
+    clean_org = (facility_name or "").strip() or "사랑이 넘치는 요양원"
+    org_type = f"{facility_profile.get('short_name', '장기요양기관')} ({facility_profile.get('benefit_type', '장기요양급여')})"
+
+    score = audit_result.get("score", 0)
+    grade_label = audit_result.get("grade_label", "")
+    summary = audit_result.get("summary", "")
+    engine = audit_result.get("engine", "")
+    period_label = audit_result.get("period_label", "")
+    total_checked = audit_result.get("total_checked", 0)
+
+    high_risks = audit_result.get("high_risks") or []
+    medium_risks = audit_result.get("medium_risks") or []
+    good_points = audit_result.get("good_points") or []
+
+    def render_risk_rows(items: list, level_badge: str) -> str:
+        if not items:
+            return ""
+        parts = []
+        for it in items:
+            if isinstance(it, dict):
+                parts.append(
+                    f"""
+                    <tr>
+                        <td class="tc">{level_badge}</td>
+                        <td class="tc"><strong>{_esc(it.get('category', ''))}</strong><br/><span class="sub-txt">{_esc(it.get('target', ''))}</span></td>
+                        <td class="tl">{_esc(it.get('detail', ''))}</td>
+                        <td class="tl">{_esc(it.get('suggestion', ''))}</td>
+                    </tr>
+                    """
+                )
+        return "\n".join(parts)
+
+    risk_rows_html = render_risk_rows(
+        high_risks, '<span class="badge badge-red">🔴 즉시 보완</span>'
+    ) + render_risk_rows(
+        medium_risks, '<span class="badge badge-amber">🟠 주의</span>'
+    )
+    if not risk_rows_html.strip():
+        risk_rows_html = '<tr><td colspan="4" class="empty-cell">적발된 위험·주의 항목이 없습니다. (매우 양호)</td></tr>'
+
+    good_li = "".join(f"<li>{_esc(g)}</li>" for g in good_points) or "<li>전반적인 기록 관리가 양호합니다.</li>"
+
+    auto_print_js = (
+        """
+        window.addEventListener('load', function() {
+            setTimeout(function() { window.focus(); window.print(); }, 350);
+        });
+        """
+        if auto_print
+        else ""
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>AI 공단 평가·현지조사 사전 모의감사 진단 보고서</title>
+<style>
+    @page {{ size: A4 portrait; margin: 12mm 11mm; }}
+    * {{ box-sizing: border-box; }}
+    body {{
+        margin: 0; padding: 16px; background: #E2E8F0; color: #111827;
+        font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+        font-size: 11px; line-height: 1.5;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }}
+    .toolbar {{
+        max-width: 210mm; margin: 0 auto 12px auto;
+        display: flex; justify-content: space-between; align-items: center;
+        background: linear-gradient(135deg, #312E81 0%, #0F766E 100%);
+        color: #FFFFFF; padding: 10px 16px; border-radius: 10px;
+    }}
+    .print-btn {{
+        background: #FFFFFF; color: #1E3A5F; border: none; border-radius: 8px;
+        padding: 9px 18px; font-size: 13.5px; font-weight: 800; cursor: pointer;
+    }}
+    .sheet {{
+        width: 210mm; min-height: 297mm; margin: 0 auto; background: #FFFFFF;
+        padding: 13mm 11mm; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.14);
+    }}
+    .doc-header {{
+        display: flex; justify-content: space-between; align-items: flex-start;
+        border-bottom: 2.5px solid #1E3A5F; padding-bottom: 10px; margin-bottom: 12px;
+    }}
+    .doc-subtitle {{ font-size: 10px; color: #475569; margin-bottom: 4px; }}
+    .doc-title {{ font-size: 19px; font-weight: 800; color: #0F172A; margin: 0; }}
+    .approval-table {{ border-collapse: collapse; width: 76mm; table-layout: fixed; }}
+    .approval-table th, .approval-table td {{ border: 1px solid #1E293B; text-align: center; }}
+    .approval-table .appr-label {{ width: 9mm; background: #F1F5F9; font-weight: 700; }}
+    .approval-table .appr-role {{ height: 7mm; background: #F8FAFC; font-weight: 700; }}
+    .approval-table .appr-sign {{ height: 15mm; font-size: 9.5px; color: #94A3B8; vertical-align: bottom; padding-bottom: 3px; }}
+    .score-banner {{
+        display: flex; align-items: center; justify-content: space-between; gap: 16px;
+        background: #F8FAFC; border: 1.5px solid #1E3A5F; border-radius: 10px;
+        padding: 12px 16px; margin-bottom: 14px;
+    }}
+    .score-num {{ font-size: 28px; font-weight: 900; color: #0F766E; white-space: nowrap; }}
+    .score-summary {{ font-size: 11.2px; color: #1E293B; }}
+    .records-table {{ width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 14px; }}
+    .records-table th, .records-table td {{ border: 1px solid #475569; padding: 6px; vertical-align: middle; word-break: break-word; }}
+    .records-table th {{ background: #E2E8F0; text-align: center; font-weight: 700; }}
+    .tc {{ text-align: center; }} .tl {{ text-align: left; }}
+    .sub-txt {{ font-size: 9.5px; color: #475569; }}
+    .empty-cell {{ text-align: center; padding: 20px; color: #059669; font-weight: 700; }}
+    .badge {{ display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9.5px; font-weight: 700; }}
+    .badge-red {{ background: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; }}
+    .badge-amber {{ background: #FEF3C7; color: #92400E; border: 1px solid #FCD34D; }}
+    .good-box {{
+        background: #ECFDF5; border: 1px solid #6EE7B7; border-radius: 8px;
+        padding: 10px 14px; margin-bottom: 14px;
+    }}
+    .good-box h4 {{ margin: 0 0 6px 0; color: #065F46; font-size: 12px; }}
+    .good-box ul {{ margin: 0; padding-left: 18px; }}
+    .doc-footer {{
+        margin-top: 16px; border-top: 1.5px solid #CBD5E1; padding-top: 10px;
+        display: flex; justify-content: space-between; align-items: flex-end;
+    }}
+    .seal-box {{ display: flex; align-items: center; gap: 10px; }}
+    .seal-stamp {{
+        width: 17mm; height: 17mm; border: 1.5px dashed #DC2626; border-radius: 4px;
+        display: flex; align-items: center; justify-content: center; text-align: center;
+        font-size: 9.5px; font-weight: 700; color: #DC2626;
+    }}
+    @media print {{
+        body {{ background: #FFFFFF; padding: 0; }}
+        .no-print {{ display: none !important; }}
+        .sheet {{ width: 100%; min-height: auto; padding: 0; box-shadow: none; }}
+    }}
+</style>
+</head>
+<body>
+    <div class="toolbar no-print">
+        <div>🛡️ AI 공단 모의감사 진단 보고서 A4 미리보기</div>
+        <button class="print-btn" onclick="window.focus(); window.print();">🖨️ 보고서 인쇄 / PDF 저장</button>
+    </div>
+    <div class="sheet">
+        <div class="doc-header">
+            <div>
+                <div class="doc-subtitle">{_esc(clean_org)} · {_esc(org_type)}</div>
+                <h1 class="doc-title">AI 공단 평가·현지조사 사전 모의감사 진단 보고서</h1>
+                <div class="sub-txt" style="margin-top:4px;">감사 기간: {_esc(period_label)} | 점검 기록: {total_checked}건 | 분석 엔진: {_esc(engine)}</div>
+            </div>
+            <table class="approval-table">
+                <tr><th rowspan="2" class="appr-label">결<br>재</th><th class="appr-role">담당</th><th class="appr-role">팀장</th><th class="appr-role">시설장</th></tr>
+                <tr><td class="appr-sign">(인)</td><td class="appr-sign">(인)</td><td class="appr-sign">(인)</td></tr>
+            </table>
+        </div>
+
+        <div class="score-banner">
+            <div class="score-num">{score}점 <span style="font-size:13px; color:#1E3A5F;">/ 100 ({_esc(grade_label)})</span></div>
+            <div class="score-summary">{_esc(summary)}</div>
+        </div>
+
+        <table class="records-table">
+            <thead>
+                <tr>
+                    <th style="width:13%;">위험도</th>
+                    <th style="width:22%;">점검 항목 / 대상</th>
+                    <th style="width:32%;">진단 내용</th>
+                    <th style="width:33%;">수정 권장 문안 및 보완 방안</th>
+                </tr>
+            </thead>
+            <tbody>
+                {risk_rows_html}
+            </tbody>
+        </table>
+
+        <div class="good-box">
+            <h4>🟢 양호 평가 사항</h4>
+            <ul>{good_li}</ul>
+        </div>
+
+        <div class="doc-footer">
+            <div class="sub-txt">※ 본 보고서는 공단 정기평가 및 현지조사 사전 대비를 위한 내부 품질관리 자료입니다.<br/>※ 출력일시: {_esc(printed_at)}</div>
+            <div class="seal-box">
+                <strong style="font-size:12px;">{_esc(clean_org)} 시설장</strong>
+                <div class="seal-stamp">기관<br/>직인</div>
+            </div>
+        </div>
+    </div>
+    <script>{auto_print_js}</script>
+</body>
+</html>
+"""
+
